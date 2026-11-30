@@ -1,3 +1,10 @@
+## [1.12.1](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.12.0...v1.12.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* make github deployment paths array ([40dc0ef](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/commit/40dc0ef753d583aae3034bf4b47b1acdef48c91e))
+
 # [1.12.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.11.0...v1.12.0) (2026-11-30)
 
 
