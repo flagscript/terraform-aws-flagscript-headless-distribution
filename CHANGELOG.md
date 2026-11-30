@@ -1,3 +1,10 @@
+# [1.12.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.11.0...v1.12.0) (2026-11-30)
+
+
+### Features
+
+* github deployment role ([f87d444](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/commit/f87d444f12bafd6f7e5d1934f66e25605fe44b53))
+
 # [1.11.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.10.1...v1.11.0) (2026-11-26)
 
 
