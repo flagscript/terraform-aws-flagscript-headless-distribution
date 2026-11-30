@@ -10,7 +10,7 @@ Terraform module that creates a private, CloudFront-fronted S3 origin for a head
 - **Optional multi-region failover.** Set `s3_origin_backup_region` to create a second bucket, replicate one way from primary to backup, and add a CloudFront origin group that fails over on 5xx responses by default.
 - **Encryption by default.** SSE-S3 is used unless you pass customer-managed KMS keys per region through `bucket_encryption_keys`. SSE-C is blocked. Replication of KMS-encrypted objects is configured automatically.
 - **Versioning and EventBridge notifications** are enabled on every bucket.
-- **Optional GitHub deployment role.** Set `github_deployment_path` to create an IAM role that GitHub Actions can assume through OIDC. It can only upload site content and invalidate the distribution's cache.
+- **Optional GitHub deployment role.** Set `github_deployment_paths` to create an IAM role that GitHub Actions can assume through OIDC. It can only upload site content and invalidate the distribution's cache.
 
 ## Usage
 
@@ -43,7 +43,7 @@ module "headless_distribution" {
   s3_origin_backup_region = "us-west-2"
 
   # Optional: role GitHub Actions assumes to deploy from the main branch
-  github_deployment_path = "repo:example-org/example-site:ref:refs/heads/main"
+  github_deployment_paths = ["repo:example-org/example-site:ref:refs/heads/main"]
 }
 ```
 
@@ -66,22 +66,31 @@ The GitHub deployment role can also write to the backup bucket. This is so you c
 
 ### GitHub deployment role
 
-Set `github_deployment_path` to create a role that GitHub Actions can assume through OIDC, with no stored AWS keys. Its ARN is in the `github_deployment_role_arn` output. The role can:
+Set `github_deployment_paths` to create a role that GitHub Actions can assume through OIDC, with no stored AWS keys. Its ARN is in the `github_deployment_role_arn` output. The role can:
 
 - List, upload and delete objects in the distribution buckets (`s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject`). It can't delete old object versions, so a bad deploy can be rolled back.
 - Use each region's `bucket_encryption_keys` key, only through S3 and only for its own bucket, when KMS encryption is on.
 - Create and check cache invalidations on this distribution only.
 - Look up resources by tag (`tag:GetResources`), so a workflow can find the bucket and distribution without hard-coding them.
 
-`github_deployment_path` is the subject (`sub` claim) of GitHub's OIDC token, which says which workflows may assume the role:
+Each entry in `github_deployment_paths` is a subject (`sub` claim) of GitHub's OIDC token, which says which workflows may assume the role. A workflow whose token matches any entry can assume it, so you can list several branches, environments or repositories:
 
-| Value | Who can deploy |
+| Entry | Who can deploy |
 |-------|----------------|
 | `repo:example-org/example-site:ref:refs/heads/main` | Workflows running on the `main` branch |
 | `repo:example-org/example-site:environment:production` | Jobs that use the `production` environment, so you can add reviewers or wait timers in GitHub |
 | `repo:example-org/example-site:*` | Any workflow in the repository, including other branches and pull requests |
 
-The value is matched with `StringLike`, so `*` is a wildcard. Validation requires an exact owner and repository name, but a wildcard after them still opens the role to every branch and pull request in that repository. Use a branch or environment instead.
+For example, to deploy from `main` in the site repository and from the `production` environment in a second repository:
+
+```hcl
+github_deployment_paths = [
+  "repo:example-org/example-site:ref:refs/heads/main",
+  "repo:example-org/example-content:environment:production",
+]
+```
+
+Entries are matched with `StringLike`, so `*` is a wildcard. Validation requires an exact owner and repository name in every entry, but a wildcard after them still opens the role to every branch and pull request in that repository. Use a branch or environment instead. No role is created while the list is empty.
 
 The module looks up GitHub's OIDC identity provider (`https://token.actions.githubusercontent.com`) rather than creating it, because an account can only have one. Create it once per account before enabling the role, or the plan fails.
 
