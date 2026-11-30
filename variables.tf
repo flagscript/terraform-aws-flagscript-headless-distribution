@@ -87,15 +87,16 @@ variable "failover_status_codes" {
   }
 }
 
-variable "github_deployment_path" {
-  default     = null
-  description = "GitHub OIDC subject (the token's `sub` claim) allowed to assume the deployment role, e.g. `repo:my-org/my-site:ref:refs/heads/main` or `repo:my-org/my-site:environment:production`. Matched with StringLike, so `*` is a wildcard: `repo:my-org/my-site:*` allows every branch, tag and pull request in that repository. No role is created when null."
-  type        = string
+variable "github_deployment_paths" {
+  default     = []
+  description = "GitHub OIDC subjects (the token's `sub` claim) allowed to assume the deployment role, e.g. `repo:my-org/my-site:ref:refs/heads/main` or `repo:my-org/my-site:environment:production`. A token matching any entry can assume the role. Matched with StringLike, so `*` is a wildcard: `repo:my-org/my-site:*` allows every branch, tag and pull request in that repository. No role is created when the list is empty."
+  nullable    = false
+  type        = list(string)
 
   validation {
     # Owner and repository must be named exactly, so a wildcard can't open the role to other repositories
-    condition     = var.github_deployment_path == null || can(regex("^repo:[^/*:]+/[^/*:]+:.+$", var.github_deployment_path))
-    error_message = "github_deployment_path must look like repo:<owner>/<repo>:<qualifier>, with no wildcard in the owner or repository name."
+    condition     = alltrue([for path in var.github_deployment_paths : can(regex("^repo:[^/*:]+/[^/*:]+:.+$", path))])
+    error_message = "Each github_deployment_paths entry must look like repo:<owner>/<repo>:<qualifier>, with no wildcard in the owner or repository name."
   }
 }
 
