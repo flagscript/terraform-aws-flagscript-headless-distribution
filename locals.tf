@@ -10,7 +10,7 @@ locals {
   title_distribution_name = replace(title(var.distribution_name), "-", "")
   title_domain            = replace(title(local.normalized_domain), "-", "")
   # Resources
-  create_github_deployment_role = var.github_deployment_path != null
+  create_github_deployment_role = length(compact(var.github_deployment_paths)) > 0
   use_permissions_boundary      = var.permissions_boundary_policy_name != null
   use_s3_failover               = var.s3_origin_backup_region != null
   # Tagging
