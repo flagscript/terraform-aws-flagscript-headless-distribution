@@ -10,6 +10,7 @@ Terraform module that creates a private, CloudFront-fronted S3 origin for a head
 - **Optional multi-region failover.** Set `s3_origin_backup_region` to create a second bucket, replicate one way from primary to backup, and add a CloudFront origin group that fails over on 5xx responses by default.
 - **Encryption by default.** SSE-S3 is used unless you pass customer-managed KMS keys per region through `bucket_encryption_keys`. SSE-C is blocked. Replication of KMS-encrypted objects is configured automatically.
 - **Versioning and EventBridge notifications** are enabled on every bucket.
+- **Optional GitHub deployment role.** Set `github_deployment_path` to create an IAM role that GitHub Actions can assume through OIDC. It can only upload site content and invalidate the distribution's cache.
 
 ## Usage
 
@@ -26,7 +27,7 @@ provider "aws" {
 
 module "headless_distribution" {
   source  = "flagscript/flagscript-headless-distribution/aws"
-  version = "~> 1.3"
+  version = "~> 1.12"
 
   providers = {
     aws.dist = aws.dist
@@ -40,6 +41,9 @@ module "headless_distribution" {
 
   # Optional: warm standby origin with one-way replication
   s3_origin_backup_region = "us-west-2"
+
+  # Optional: role GitHub Actions assumes to deploy from the main branch
+  github_deployment_path = "repo:example-org/example-site:ref:refs/heads/main"
 }
 ```
 
@@ -54,7 +58,60 @@ This module requires two aliased AWS providers:
 
 ### Deploying content
 
-Upload your site to the **primary** bucket. Buckets are named `<distribution_name>-distribution-<account_id>-<region>-an` (for example `example-site-distribution-123456789012-us-east-1-an`). The name is also in the `distribution_bucket_name` output, keyed by region (for example `module.headless_distribution.distribution_bucket_name["us-east-1"]`). With failover enabled, the backup bucket is filled by replication. Don't write to it directly.
+Upload your site to the **primary** bucket. Buckets are named `<distribution_name>-distribution-<account_id>-<region>-an` (for example `example-site-distribution-123456789012-us-east-1-an`). The name is also in the `distribution_bucket_name` output, keyed by region (for example `module.headless_distribution.distribution_bucket_name["us-east-1"]`). With failover enabled, replication copies every upload and delete to the backup bucket, so normal deploys only need to write to the primary.
+
+#### Deploying during a primary-region outage
+
+The GitHub deployment role can also write to the backup bucket. This is so you can still publish while the primary region is down and CloudFront is serving from the backup. Replication only goes from primary to backup, so changes written straight to the backup are never copied back. When the primary recovers, CloudFront switches back to it and serves the older content. Deploy to the primary again once it's available, and your next normal deploy brings both buckets back in line.
+
+### GitHub deployment role
+
+Set `github_deployment_path` to create a role that GitHub Actions can assume through OIDC, with no stored AWS keys. Its ARN is in the `github_deployment_role_arn` output. The role can:
+
+- List, upload and delete objects in the distribution buckets (`s3:ListBucket`, `s3:PutObject`, `s3:DeleteObject`). It can't delete old object versions, so a bad deploy can be rolled back.
+- Use each region's `bucket_encryption_keys` key, only through S3 and only for its own bucket, when KMS encryption is on.
+- Create and check cache invalidations on this distribution only.
+- Look up resources by tag (`tag:GetResources`), so a workflow can find the bucket and distribution without hard-coding them.
+
+`github_deployment_path` is the subject (`sub` claim) of GitHub's OIDC token, which says which workflows may assume the role:
+
+| Value | Who can deploy |
+|-------|----------------|
+| `repo:example-org/example-site:ref:refs/heads/main` | Workflows running on the `main` branch |
+| `repo:example-org/example-site:environment:production` | Jobs that use the `production` environment, so you can add reviewers or wait timers in GitHub |
+| `repo:example-org/example-site:*` | Any workflow in the repository, including other branches and pull requests |
+
+The value is matched with `StringLike`, so `*` is a wildcard. Validation requires an exact owner and repository name, but a wildcard after them still opens the role to every branch and pull request in that repository. Use a branch or environment instead.
+
+The module looks up GitHub's OIDC identity provider (`https://token.actions.githubusercontent.com`) rather than creating it, because an account can only have one. Create it once per account before enabling the role, or the plan fails.
+
+An example workflow:
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write # lets the job request an OIDC token
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ... build the site into ./dist ...
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: aws s3 sync ./dist "s3://${{ vars.DISTRIBUTION_BUCKET }}" --delete
+      - run: aws cloudfront create-invalidation --distribution-id "${{ vars.DISTRIBUTION_ID }}" --paths "/*"
+```
+
+Set the repository variables from the module's `github_deployment_role_arn`, `distribution_bucket_name` (the primary region's entry) and `distribution_id` outputs.
 
 ### Failover tuning
 
@@ -76,6 +133,9 @@ In the worst case, CloudFront waits about attempts × timeout seconds (10 by def
 - **Existing objects:** replication only copies objects written **after** it's enabled. Use S3 Batch Replication to backfill a backup bucket added to an existing site.
 - **KMS keys:** with a backup region, `bucket_encryption_keys` must have keys for **both** regions or **neither** (enforced by validation). The backup-region key re-encrypts replicas. Each key policy must also allow the `cloudfront.amazonaws.com` service principal to `kms:Decrypt`, or CloudFront can't read the objects (see the `kms-failover` example).
 - **Force destroy:** buckets are created with `force_destroy = true` because their contents are build artifacts that can be redeployed.
+- **Deployment role and KMS:** the role's KMS permissions only take effect if each key's policy lets IAM policies grant access (the default "Enable IAM User Permissions" statement for the account root does this). If a key policy names its principals explicitly, add the deployment role to it.
+- **Permissions boundary:** a boundary set with `permissions_boundary_policy_name` must also allow the role's S3, KMS, CloudFront and `tag:GetResources` actions. Anything the boundary doesn't allow is denied, even though the role's own policy allows it.
+- **Tag visibility:** `tag:GetResources` can't be limited to specific resources, so the deployment role can read the ARNs and tags of every tagged resource in the account. Don't put anything sensitive in tag values.
 
 ## Submodules
 

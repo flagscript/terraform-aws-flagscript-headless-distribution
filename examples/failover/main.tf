@@ -9,8 +9,10 @@
  * - CloudFront uses an origin group that retries against the backup origin when the primary
  *   returns `500`, `502`, `503` or `504`.
  *
- * Deploy your site content to the **primary** bucket only. Objects that existed before
- * replication was enabled aren't copied; use S3 Batch Replication to backfill them.
+ * Deploy your site content to the **primary** bucket, and replication copies it to the
+ * backup. Only write to the backup directly during a primary-region outage (see the root
+ * module's "Deploying content" notes). Objects that existed before replication was enabled
+ * aren't copied; use S3 Batch Replication to backfill them.
  *
  * ```bash
  * terraform init
