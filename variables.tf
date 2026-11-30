@@ -87,6 +87,18 @@ variable "failover_status_codes" {
   }
 }
 
+variable "github_deployment_path" {
+  default     = null
+  description = "GitHub OIDC subject (the token's `sub` claim) allowed to assume the deployment role, e.g. `repo:my-org/my-site:ref:refs/heads/main` or `repo:my-org/my-site:environment:production`. Matched with StringLike, so `*` is a wildcard: `repo:my-org/my-site:*` allows every branch, tag and pull request in that repository. No role is created when null."
+  type        = string
+
+  validation {
+    # Owner and repository must be named exactly, so a wildcard can't open the role to other repositories
+    condition     = var.github_deployment_path == null || can(regex("^repo:[^/*:]+/[^/*:]+:.+$", var.github_deployment_path))
+    error_message = "github_deployment_path must look like repo:<owner>/<repo>:<qualifier>, with no wildcard in the owner or repository name."
+  }
+}
+
 variable "http_version" {
   default     = "http2"
   description = "Maximum HTTP version to support on the distribution."
@@ -95,16 +107,6 @@ variable "http_version" {
   validation {
     condition     = can(regex("^(http1.1|http2|http2and3|http3)$", var.http_version))
     error_message = "Must be acceptable cloudfront http version."
-  }
-}
-
-variable "price_class" {
-  default     = "PriceClass_All"
-  description = "Price class for this distribution."
-  type        = string
-  validation {
-    condition     = can(regex("^(PriceClass_All|PriceClass_200|PriceClass_100)$", var.price_class))
-    error_message = "Must be acceptable cloudfront price class."
   }
 }
 
@@ -127,6 +129,22 @@ variable "origin_connection_timeout" {
   validation {
     condition     = var.origin_connection_timeout >= 1 && var.origin_connection_timeout <= 10 && floor(var.origin_connection_timeout) == var.origin_connection_timeout
     error_message = "Must be a whole number between 1 and 10."
+  }
+}
+
+variable "permissions_boundary_policy_name" {
+  default     = null
+  description = "Optional name of the permissions boundary policy to attach to the OIDC deployment roles for deployment."
+  type        = string
+}
+
+variable "price_class" {
+  default     = "PriceClass_All"
+  description = "Price class for this distribution."
+  type        = string
+  validation {
+    condition     = can(regex("^(PriceClass_All|PriceClass_200|PriceClass_100)$", var.price_class))
+    error_message = "Must be acceptable cloudfront price class."
   }
 }
 

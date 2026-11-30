@@ -35,3 +35,9 @@ output "acm_certificate_arn" {
   description = "ARN for the ACM certificate."
   value       = aws_acm_certificate_validation.website_certificate_validation.certificate_arn
 }
+
+# Oidc
+output "github_deployment_role_arn" {
+  description = "ARN for the github oidc deployment role."
+  value       = local.create_github_deployment_role ? aws_iam_role.github_oidc_role[0].arn : null
+}
