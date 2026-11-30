@@ -9,7 +9,11 @@ locals {
   normalized_domain       = replace(var.domain, ".", "-")
   title_distribution_name = replace(title(var.distribution_name), "-", "")
   title_domain            = replace(title(local.normalized_domain), "-", "")
-  use_s3_failover         = var.s3_origin_backup_region != null
+  # Resources
+  create_github_deployment_role = var.github_deployment_path != null
+  use_permissions_boundary      = var.permissions_boundary_policy_name != null
+  use_s3_failover               = var.s3_origin_backup_region != null
+  # Tagging
   common_tags = merge(
     {
       "terraform:module:repository" = "https://github.com/flagscript/terraform-aws-flagscript-headless-distribution"
