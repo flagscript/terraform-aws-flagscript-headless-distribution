@@ -1,3 +1,10 @@
+# [1.13.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.12.1...v1.13.0) (2026-12-01)
+
+
+### Features
+
+* allow cognito at edge protection ([d61b661](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/commit/d61b6615f71c0f48ebd7609b7e40e197d91442de))
+
 ## [1.12.1](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.12.0...v1.12.1) (2026-11-30)
 
 
