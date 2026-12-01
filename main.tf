@@ -1,25 +1,25 @@
-resource "aws_cloudfront_cache_policy" "default_cache_policy" {
-  provider    = aws.dist
-  comment     = "${var.domain} default cache policy"
-  default_ttl = 86400
-  max_ttl     = 86400
-  min_ttl     = 0
-  name        = "${local.normalized_domain}-default-cache-policy"
+# resource "aws_cloudfront_cache_policy" "default_cache_policy" {
+#   provider    = aws.dist
+#   comment     = "${var.domain} default cache policy"
+#   default_ttl = 86400
+#   max_ttl     = 86400
+#   min_ttl     = 0
+#   name        = "${local.normalized_domain}-default-cache-policy"
 
-  parameters_in_cache_key_and_forwarded_to_origin {
-    cookies_config {
-      cookie_behavior = "none"
-    }
-    headers_config {
-      header_behavior = "none"
-    }
-    query_strings_config {
-      query_string_behavior = "none"
-    }
-    enable_accept_encoding_brotli = true
-    enable_accept_encoding_gzip   = true
-  }
-}
+#   parameters_in_cache_key_and_forwarded_to_origin {
+#     cookies_config {
+#       cookie_behavior = "none"
+#     }
+#     headers_config {
+#       header_behavior = "none"
+#     }
+#     query_strings_config {
+#       query_string_behavior = "none"
+#     }
+#     enable_accept_encoding_brotli = true
+#     enable_accept_encoding_gzip   = true
+#   }
+# }
 
 
 resource "aws_cloudfront_distribution" "cloudfront_distribution" {
@@ -50,12 +50,41 @@ resource "aws_cloudfront_distribution" "cloudfront_distribution" {
 
   default_cache_behavior {
     allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized_cloudfront_cache_policy.id
     cached_methods             = ["GET", "HEAD"]
-    cache_policy_id            = aws_cloudfront_cache_policy.default_cache_policy.id
     compress                   = true
     response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
     target_origin_id           = local.use_s3_failover ? "s3-failover" : "primary"
     viewer_protocol_policy     = "redirect-to-https"
+
+    # Whole-site sign-in runs on the default behavior
+    dynamic "lambda_function_association" {
+      for_each = local.cognito_at_edge_whole_site ? ["auth"] : []
+      content {
+        event_type = "viewer-request"
+        lambda_arn = var.cognito_at_edge.lambda_qualified_arn
+      }
+    }
+  }
+
+  # Sign-in for one path gets its own behavior, ahead of the default
+  dynamic "ordered_cache_behavior" {
+    for_each = local.deploy_cognito_at_edge && !local.cognito_at_edge_whole_site ? ["auth"] : []
+    content {
+      allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+      cache_policy_id            = data.aws_cloudfront_cache_policy.optimized_cloudfront_cache_policy.id
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      path_pattern               = var.cognito_at_edge.path_pattern
+      response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security_headers.id
+      target_origin_id           = local.use_s3_failover ? "s3-failover" : "primary"
+      viewer_protocol_policy     = "redirect-to-https"
+
+      lambda_function_association {
+        event_type = "viewer-request"
+        lambda_arn = var.cognito_at_edge.lambda_qualified_arn
+      }
+    }
   }
 
   dynamic "origin" {
