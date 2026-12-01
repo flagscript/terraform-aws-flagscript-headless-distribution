@@ -58,6 +58,21 @@ variable "bucket_encryption_keys" {
   }
 }
 
+variable "cognito_at_edge" {
+  default     = null
+  description = "Optional Cognito sign-in for the site, run by a Lambda@Edge function such as one built on cognito-at-edge. `lambda_qualified_arn` is the ARN of a published version of the function in us-east-1 (ending in `:<version>`, not `$LATEST`), attached as a viewer-request trigger. `path_pattern` is the CloudFront path pattern it protects, e.g. `/members/*`. Leave it out (or use `*` or `/*`) to protect the whole site. No sign-in is added when null."
+  type = object({
+    lambda_qualified_arn = string
+    path_pattern         = optional(string, "*")
+  })
+
+  validation {
+    # Lambda@Edge only runs published versions created in us-east-1
+    condition     = var.cognito_at_edge == null ? true : can(regex("^arn:aws:lambda:us-east-1:[0-9]{12}:function:[A-Za-z0-9_-]+:[0-9]+$", var.cognito_at_edge.lambda_qualified_arn))
+    error_message = "cognito_at_edge.lambda_qualified_arn must be a published version of a us-east-1 function, e.g. arn:aws:lambda:us-east-1:123456789012:function:my-auth:3."
+  }
+}
+
 variable "custom_404_page" {
   default     = "/404.html"
   description = "Path to the custom 404 page."

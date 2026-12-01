@@ -12,6 +12,7 @@ Terraform module that creates a private, CloudFront-fronted S3 origin for a head
 - **Encryption by default.** SSE-S3 is used unless you pass customer-managed KMS keys per region through `bucket_encryption_keys`. SSE-C is blocked. Replication of KMS-encrypted objects is configured automatically.
 - **Versioning and EventBridge notifications** are enabled on every bucket.
 - **Optional GitHub deployment role.** Set `github_deployment_paths` to create an IAM role that GitHub Actions can assume through OIDC. It can only upload site content and invalidate the distribution's cache.
+- **Optional Cognito sign-in.** Set `cognito_at_edge` to attach a Lambda@Edge authentication function, such as one built on cognito-at-edge, to the whole site or to one path.
 
 ## Usage
 
@@ -28,7 +29,7 @@ provider "aws" {
 
 module "headless_distribution" {
   source  = "flagscript/flagscript-headless-distribution/aws"
-  version = "~> 1.12"
+  version = "~> 1.13"
 
   providers = {
     aws.dist = aws.dist
@@ -45,6 +46,11 @@ module "headless_distribution" {
 
   # Optional: role GitHub Actions assumes to deploy from the main branch
   github_deployment_paths = ["repo:example-org/example-site:ref:refs/heads/main"]
+
+  # Optional: require Cognito sign-in for the whole site (see "Requiring sign-in with Cognito")
+  cognito_at_edge = {
+    lambda_qualified_arn = module.members_site_edge_auth.qualified_arn
+  }
 }
 ```
 
@@ -123,6 +129,32 @@ jobs:
 
 Set the repository variables from the module's `github_deployment_role_arn`, `distribution_bucket_name` (the primary region's entry) and `distribution_id` outputs.
 
+### Requiring sign-in with Cognito
+
+Set `cognito_at_edge` to require Cognito sign-in for the whole site or for one path. The module attaches your Lambda@Edge function as a viewer-request trigger:
+
+- **Whole site:** leave out `path_pattern` (or set it to `*` or `/*`). The function runs on the default cache behavior, so every request needs sign-in, including `robots.txt`, the favicon and the custom 404 page.
+- **One path:** set `path_pattern`, for example `/members/*`. The module adds a cache behavior for that pattern with the function attached, and the rest of the site stays public.
+
+Build the function with a cognito-at-edge wrapper, such as [disney/terraform-aws-lambda-at-edge-cognito-authentication](https://github.com/disney/terraform-aws-lambda-at-edge-cognito-authentication), and give it a confidential client from [cognito-auth-client](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/cognito-auth-client).
+
+```hcl
+# Whole site
+cognito_at_edge = {
+  lambda_qualified_arn = module.members_site_edge_auth.qualified_arn
+}
+
+# Or only pages under /members/
+cognito_at_edge = {
+  lambda_qualified_arn = module.members_site_edge_auth.qualified_arn
+  path_pattern         = "/members/*"
+}
+```
+
+- **The function must be a published version in `us-east-1`**, which Lambda@Edge requires. Validation rejects an ARN without a version number, `$LATEST`, or a function in another region.
+- **With a path, the client's callback and sign-out URLs must match `path_pattern`.** After sign-in, Cognito sends the browser back to the client's callback URL, and the function finishes sign-in there. CloudFront only runs the function for requests that match `path_pattern`, so a callback such as `/parseauth` is never seen when the pattern is `/members/*`. Use URLs under the protected path, for example `https://members.example.com/members/parseauth`, and configure the same path in the function. Whole-site sign-in covers every path, so this doesn't apply.
+- **Switching between the whole site and a path** updates the distribution in place. Nothing is replaced, but CloudFront takes a few minutes to deploy the change.
+
 ### Failover tuning
 
 When `s3_origin_backup_region` is set, these inputs control how quickly CloudFront moves to the backup origin:
@@ -137,7 +169,7 @@ In the worst case, CloudFront waits about attempts × timeout seconds (10 by def
 
 ### Notes
 
-- **Naming:** `distribution_name` names the S3 buckets and the replication IAM role. It must be lowercase letters, numbers and hyphens, start with a letter or number, and be at most 19 characters so the bucket names stay within the 63-character S3 limit. `domain` must be lowercase and at most 63 characters, because it names the Origin Access Control and cache policy.
+- **Naming:** `distribution_name` names the S3 buckets and the replication IAM role. It must be lowercase letters, numbers and hyphens, start with a letter or number, and be at most 19 characters so the bucket names stay within the 63-character S3 limit. `domain` must be lowercase and at most 63 characters, because it names the Origin Access Control.
 - **Renaming:** changing `distribution_name` replaces the buckets. With `force_destroy = true` the old buckets and their contents are deleted, so redeploy your site afterwards.
 - **Replication timing:** replication is asynchronous. Most objects copy within seconds to minutes, so right after a deploy the backup can briefly serve older content during a failover.
 - **Existing objects:** replication only copies objects written **after** it's enabled. Use S3 Batch Replication to backfill a backup bucket added to an existing site.
@@ -178,7 +210,6 @@ In the worst case, CloudFront waits about attempts × timeout seconds (10 by def
 | ---- | ---- |
 | [aws_acm_certificate.website_certificate](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate) | resource |
 | [aws_acm_certificate_validation.website_certificate_validation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate_validation) | resource |
-| [aws_cloudfront_cache_policy.default_cache_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudfront_cache_policy) | resource |
 | [aws_cloudfront_distribution.cloudfront_distribution](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudfront_distribution) | resource |
 | [aws_cloudfront_origin_access_control.origin_access_control](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudfront_origin_access_control) | resource |
 | [aws_iam_role.distribution_replication_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
@@ -206,6 +237,7 @@ In the worst case, CloudFront waits about attempts × timeout seconds (10 by def
 | <a name="input_s3_origin_primary_region"></a> [s3\_origin\_primary\_region](#input\_s3\_origin\_primary\_region) | The primary region for the S3 origin. | `string` | n/a | yes |
 | <a name="input_acm_key_algorithm"></a> [acm\_key\_algorithm](#input\_acm\_key\_algorithm) | Specifies the algorithm of the public and private key pair that your Amazon issued certificate uses to encrypt data. | `string` | `"EC_prime256v1"` | no |
 | <a name="input_bucket_encryption_keys"></a> [bucket\_encryption\_keys](#input\_bucket\_encryption\_keys) | Optional KMS keys to use for S3 bucket encryption, keyed by deployment region. | `map(string)` | `{}` | no |
+| <a name="input_cognito_at_edge"></a> [cognito\_at\_edge](#input\_cognito\_at\_edge) | Optional Cognito sign-in for the site, run by a Lambda@Edge function such as one built on cognito-at-edge. `lambda_qualified_arn` is the ARN of a published version of the function in us-east-1 (ending in `:<version>`, not `$LATEST`), attached as a viewer-request trigger. `path_pattern` is the CloudFront path pattern it protects, e.g. `/members/*`. Leave it out (or use `*` or `/*`) to protect the whole site. No sign-in is added when null. | <pre>object({<br/>    lambda_qualified_arn = string<br/>    path_pattern         = optional(string, "*")<br/>  })</pre> | `null` | no |
 | <a name="input_custom_404_page"></a> [custom\_404\_page](#input\_custom\_404\_page) | Path to the custom 404 page. | `string` | `"/404.html"` | no |
 | <a name="input_default_root_object"></a> [default\_root\_object](#input\_default\_root\_object) | Object that you want CloudFront to return (for example, index.html) when an end user requests the root URL. | `string` | `"index.html"` | no |
 | <a name="input_failover_status_codes"></a> [failover\_status\_codes](#input\_failover\_status\_codes) | HTTP status codes that trigger failover to the backup origin. | `list(number)` | <pre>[<br/>  500,<br/>  502,<br/>  503,<br/>  504<br/>]</pre> | no |

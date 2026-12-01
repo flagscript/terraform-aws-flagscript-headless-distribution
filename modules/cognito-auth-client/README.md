@@ -85,7 +85,8 @@ module "members_site_client" {
     aws = aws.cognito
   }
 
-  # Must match the edge function's redirect path
+  # Must match the edge function's redirect path. If the distribution protects one
+  # path rather than the whole site, it must also fall under cognito_at_edge's path_pattern
   callback_urls    = ["https://members.example.com/parseauth"]
   client_name      = "members-site"
   logout_urls      = ["https://members.example.com/"]
@@ -117,7 +118,7 @@ module "members_site_edge_auth" {
 }
 ```
 
-Attach the function's `qualified_arn` to the distribution's cache behavior as a `viewer-request` Lambda function association.
+Pass the function's `qualified_arn` to the root module's `cognito_at_edge` input, which attaches it to the distribution as a `viewer-request` trigger for the whole site or for one path pattern. When it protects one path, CloudFront only runs the function for requests that match that pattern, so the client's callback and sign-out URLs must fall under it, or sign-in never finishes. See the root module's "Requiring sign-in with Cognito" section.
 
 ### Providers
 

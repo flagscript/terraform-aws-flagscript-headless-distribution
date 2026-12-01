@@ -52,18 +52,13 @@ run "longest_replication_role_name_fits_iam_limit" {
   }
 }
 
-# Origin Access Control names max out at 64 characters, and cache policy names at 128.
+# Origin Access Control names max out at 64 characters.
 run "longest_cloudfront_names_fit_limits" {
   command = plan
 
   assert {
     condition     = length(aws_cloudfront_origin_access_control.origin_access_control.name) <= 64
     error_message = "OAC name is over 64 characters: ${aws_cloudfront_origin_access_control.origin_access_control.name}"
-  }
-
-  assert {
-    condition     = length(aws_cloudfront_cache_policy.default_cache_policy.name) <= 128
-    error_message = "Cache policy name is over 128 characters: ${aws_cloudfront_cache_policy.default_cache_policy.name}"
   }
 }
 

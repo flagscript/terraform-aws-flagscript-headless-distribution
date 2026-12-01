@@ -9,6 +9,11 @@ data "aws_cloudfront_response_headers_policy" "security_headers" {
   name     = "Managed-SecurityHeadersPolicy"
 }
 
+data "aws_cloudfront_cache_policy" "optimized_cloudfront_cache_policy" {
+  provider = aws.dist
+  name     = "Managed-CachingOptimized"
+}
+
 # Oidc
 data "aws_iam_openid_connect_provider" "github_oidc_provider" {
   count    = local.create_github_deployment_role ? 1 : 0
