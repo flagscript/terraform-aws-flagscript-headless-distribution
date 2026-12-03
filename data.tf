@@ -4,14 +4,21 @@ data "aws_caller_identity" "distribution" {
 }
 
 # Cloudfront
-data "aws_cloudfront_response_headers_policy" "security_headers" {
+# Forwards everything the viewer sent (query strings, Content-Type, cookies)
+# except Host, which has to be API Gateway's own hostname.
+data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   provider = aws.dist
-  name     = "Managed-SecurityHeadersPolicy"
+  name     = "Managed-AllViewerExceptHostHeader"
 }
 
 data "aws_cloudfront_cache_policy" "optimized_cloudfront_cache_policy" {
   provider = aws.dist
   name     = "Managed-CachingOptimized"
+}
+
+data "aws_cloudfront_response_headers_policy" "security_headers" {
+  provider = aws.dist
+  name     = "Managed-SecurityHeadersPolicy"
 }
 
 # Oidc

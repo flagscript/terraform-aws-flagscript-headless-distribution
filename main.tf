@@ -1,25 +1,35 @@
-# resource "aws_cloudfront_cache_policy" "default_cache_policy" {
-#   provider    = aws.dist
-#   comment     = "${var.domain} default cache policy"
-#   default_ttl = 86400
-#   max_ttl     = 86400
-#   min_ttl     = 0
-#   name        = "${local.normalized_domain}-default-cache-policy"
+# CloudFront strips Authorization from GET/HEAD unless it's in the cache key.
+# A key can't contain headers when every TTL is 0 (the managed CachingDisabled
+# policy), so set max_ttl = 1. The Lambda sends no Cache-Control header, so
+# default_ttl = 0 applies and nothing is actually cached.
+resource "aws_cloudfront_cache_policy" "api" {
+  count       = local.deploy_api_gateway ? 1 : 0
+  provider    = aws.dist
+  comment     = "Pass Authorization through to API Gateway; effectively no caching."
+  default_ttl = 0
+  name        = "${local.normalized_domain}-api-cache-policy"
+  max_ttl     = 1
+  min_ttl     = 0
 
-#   parameters_in_cache_key_and_forwarded_to_origin {
-#     cookies_config {
-#       cookie_behavior = "none"
-#     }
-#     headers_config {
-#       header_behavior = "none"
-#     }
-#     query_strings_config {
-#       query_string_behavior = "none"
-#     }
-#     enable_accept_encoding_brotli = true
-#     enable_accept_encoding_gzip   = true
-#   }
-# }
+  parameters_in_cache_key_and_forwarded_to_origin {
+    enable_accept_encoding_brotli = true
+    enable_accept_encoding_gzip   = true
+
+    cookies_config {
+      cookie_behavior = "none"
+    }
+
+    headers_config {
+      header_behavior = "whitelist"
+      headers {
+        items = ["Authorization"]
+      }
+    }
+    query_strings_config {
+      query_string_behavior = "all" # e.g. ?publish=true
+    }
+  }
+}
 
 
 resource "aws_cloudfront_distribution" "cloudfront_distribution" {
@@ -67,7 +77,23 @@ resource "aws_cloudfront_distribution" "cloudfront_distribution" {
     }
   }
 
-  # Sign-in for one path gets its own behavior, ahead of the default
+  ## Allow api before cognito
+  dynamic "ordered_cache_behavior" {
+    for_each = local.deploy_api_gateway ? ["deploy"] : []
+    content {
+      path_pattern     = "/api/*"
+      target_origin_id = "distribution-api"
+
+      allowed_methods = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods  = ["GET", "HEAD"]
+
+      viewer_protocol_policy   = "https-only" # don't redirect a POST/PATCH; refuse plain HTTP
+      compress                 = true
+      cache_policy_id          = aws_cloudfront_cache_policy.api[0].id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    }
+  }
+
   dynamic "ordered_cache_behavior" {
     for_each = local.deploy_cognito_at_edge && !local.cognito_at_edge_whole_site ? ["auth"] : []
     content {
@@ -87,6 +113,26 @@ resource "aws_cloudfront_distribution" "cloudfront_distribution" {
     }
   }
 
+  # Api origin
+  dynamic "origin" {
+    for_each = local.deploy_api_gateway ? ["deploy"] : []
+    content {
+      domain_name = replace(var.api_gateway_endpoint, "https://", "")
+      origin_id   = "distribution-api"
+      # No origin_path: the viewer's /api/employee reaches API Gateway as
+      # /api/employee, matching route_prefix = "/api".
+
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+        origin_read_timeout    = 30 # matches the HTTP API's 30s integration limit
+      }
+    }
+  }
+
+  # s3 origin
   dynamic "origin" {
     for_each = aws_s3_bucket.website_distribution_bucket
     content {
