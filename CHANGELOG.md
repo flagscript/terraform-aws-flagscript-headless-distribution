@@ -1,3 +1,10 @@
+## [1.14.1](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.14.0...v1.14.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* remove dollar from tag ([4db2bb1](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/commit/4db2bb186057b035239a0538a9993a1858cd22db))
+
 # [1.14.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.13.0...v1.14.0) (2026-12-03)
 
 
