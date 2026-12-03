@@ -1,3 +1,10 @@
+# [1.14.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.13.0...v1.14.0) (2026-12-03)
+
+
+### Features
+
+* api for distribution ([60b75ea](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/commit/60b75eae2b45222479318bb0b763cdfb414a7298))
+
 # [1.13.0](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/compare/v1.12.1...v1.13.0) (2026-12-01)
 
 
