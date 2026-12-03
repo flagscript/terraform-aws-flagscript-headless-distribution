@@ -12,6 +12,7 @@ Terraform module that creates a private, CloudFront-fronted S3 origin for a head
 - **Versioning and EventBridge notifications** are enabled on every bucket.
 - **Optional GitHub deployment role.** Set `github_deployment_paths` to create an IAM role that GitHub Actions can assume through OIDC. It can only upload site content and invalidate the distribution's cache.
 - **Optional Cognito sign-in.** Set `cognito_at_edge` to attach a Lambda@Edge authentication function, such as one built on cognito-at-edge, to the whole site or to one path.
+- **Optional API.** Set `api_gateway_endpoint` to serve an API Gateway HTTP API under `/api/*` on the site's domain, such as one created by the `distribution-api` submodule.
 
 ## Usage
 
@@ -28,7 +29,7 @@ provider "aws" {
 
 module "headless_distribution" {
   source  = "flagscript/flagscript-headless-distribution/aws"
-  version = "~> 1.13"
+  version = "~> 1.14"
 
   providers = {
     aws.dist = aws.dist
@@ -50,6 +51,10 @@ module "headless_distribution" {
   cognito_at_edge = {
     lambda_qualified_arn = module.members_site_edge_auth.qualified_arn
   }
+
+  # Optional: serve an HTTP API under /api/* (see "Serving an API")
+  api_gateway_endpoint = module.distribution_api.api_endpoint
+  custom_404_page      = ""
 }
 ```
 
@@ -132,7 +137,7 @@ Set the repository variables from the module's `github_deployment_role_arn`, `di
 
 Set `cognito_at_edge` to require Cognito sign-in for the whole site or for one path. The module attaches your Lambda@Edge function as a viewer-request trigger:
 
-- **Whole site:** leave out `path_pattern` (or set it to `*` or `/*`). The function runs on the default cache behavior, so every request needs sign-in, including `robots.txt`, the favicon and the custom 404 page.
+- **Whole site:** leave out `path_pattern` (or set it to `*` or `/*`). The function runs on the default cache behavior, so every request needs sign-in, including `robots.txt`, the favicon and the custom 404 page. The exception is `/api/*` when `api_gateway_endpoint` is set (see "Serving an API").
 - **One path:** set `path_pattern`, for example `/members/*`. The module adds a cache behavior for that pattern with the function attached, and the rest of the site stays public.
 
 Build the function with a cognito-at-edge wrapper, such as [disney/terraform-aws-lambda-at-edge-cognito-authentication](https://github.com/disney/terraform-aws-lambda-at-edge-cognito-authentication), and give it a confidential client from [cognito-auth-client](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/cognito-auth-client).
@@ -153,6 +158,22 @@ cognito_at_edge = {
 - **The function must be a published version in `us-east-1`**, which Lambda@Edge requires. Validation rejects an ARN without a version number, `$LATEST`, or a function in another region.
 - **With a path, the client's callback and sign-out URLs must match `path_pattern`.** After sign-in, Cognito sends the browser back to the client's callback URL, and the function finishes sign-in there. CloudFront only runs the function for requests that match `path_pattern`, so a callback such as `/parseauth` is never seen when the pattern is `/members/*`. Use URLs under the protected path, for example `https://members.example.com/members/parseauth`, and configure the same path in the function. Whole-site sign-in covers every path, so this doesn't apply.
 - **Switching between the whole site and a path** updates the distribution in place. Nothing is replaced, but CloudFront takes a few minutes to deploy the change.
+
+### Serving an API
+
+Set `api_gateway_endpoint` to serve an API Gateway HTTP API under `/api/*`. The [distribution-api](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/distribution-api) submodule creates one with a Cognito JWT authorizer, and its README shows how to add a protected route.
+
+```hcl
+api_gateway_endpoint = module.distribution_api.api_endpoint
+custom_404_page      = ""
+```
+
+- **The Cognito sign-in function doesn't run on `/api/*`**, even with whole-site sign-in. Each API route must check its own token. With `distribution-api`, a route is public unless it attaches the authorizer.
+- **Set `custom_404_page = ""`.** CloudFront error responses cover the whole distribution, so otherwise an API 404 is replaced by the custom page with a 200 status. Without the custom page, a missing page on the site shows S3's plain error.
+- **Paths are forwarded unchanged**, so `/api/example` reaches the API as `/api/example`. Site files under `api/` in the bucket aren't served.
+- **The `Authorization` header, query strings, cookies and other viewer headers** are forwarded, except `Host`. Responses aren't cached unless the API sends caching headers, and then for at most 1 second, separately for each `Authorization` value.
+- **HTTPS only:** plain HTTP requests to `/api/*` are refused rather than redirected.
+- **The endpoint** must be `https://` and a hostname, with no path or trailing slash.
 
 ### Failover tuning
 
@@ -182,6 +203,7 @@ In the worst case, CloudFront waits about attempts × timeout seconds (10 by def
 
 - [cognito-auth-pool](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/cognito-auth-pool): Cognito user pool with managed login pages on a custom domain, and optional Login with Amazon, Sign in with Apple and Sign in with Google
 - [cognito-auth-client](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/cognito-auth-client): app client with managed login branding. Public for sign-in from browser code, or confidential (with a secret) for Lambda@Edge authentication in front of a distribution. Add one per site or app.
+- [distribution-api](https://github.com/flagscript/terraform-aws-flagscript-headless-distribution/tree/main/modules/distribution-api): shared API Gateway HTTP API with a Cognito JWT authorizer, served under `/api/*` through `api_gateway_endpoint`
 
 ## Examples
 
