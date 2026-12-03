@@ -11,6 +11,7 @@ locals {
   title_domain            = replace(title(local.normalized_domain), "-", "")
   # Resources
   create_github_deployment_role = length(compact(var.github_deployment_paths)) > 0
+  deploy_api_gateway            = var.api_gateway_endpoint != null
   deploy_cognito_at_edge        = var.cognito_at_edge != null
   # A conditional rather than &&, so a null variable never reads .path_pattern
   cognito_at_edge_whole_site = local.deploy_cognito_at_edge ? contains(["*", "/*"], var.cognito_at_edge.path_pattern) : false

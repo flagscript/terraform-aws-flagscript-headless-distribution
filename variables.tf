@@ -43,6 +43,17 @@ variable "acm_key_algorithm" {
   }
 }
 
+variable "api_gateway_endpoint" {
+  default     = null
+  description = "URI of the API."
+  type        = string
+
+  validation {
+    condition     = var.api_gateway_endpoint == null ? true : can(regex("^https://[^/]+$", var.api_gateway_endpoint))
+    error_message = "api_gateway_endpoint must be https:// followed by a hostname, with no path or trailing slash."
+  }
+}
+
 variable "bucket_encryption_keys" {
   default     = {}
   description = "Optional KMS keys to use for S3 bucket encryption, keyed by deployment region."
