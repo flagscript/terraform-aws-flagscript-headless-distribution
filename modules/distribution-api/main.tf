@@ -23,7 +23,7 @@ resource "aws_apigatewayv2_stage" "this" {
   tags = merge(
     local.common_tags,
     {
-      "Name" = "$default"
+      "Name" = "default"
     }
   )
 
